@@ -47,6 +47,13 @@ function buildRows(comments, { kw = '', quiz = '', subs = null, owner = '' } = {
 // CSV 수식 주입 방지 (댓글은 아무나 쓰는 값). "@핸들"은 함수 호출이 불가능해 그대로 둠
 const safe = s => /^[=+\-\t\r]|^@.*\(/.test(s) ? "'" + s : s;
 
+// 결과 표 필터. q: 유저명/코멘트 부분일치(공백·대소문자 무시), cols: {열이름: 값} ('' = 전체)
+function filterRows(table, q = '', cols = {}) {
+  const [head, ...rows] = table, nq = norm(q);
+  return rows.filter(r => (!nq || norm(r[2]).includes(nq) || norm(r[3]).includes(nq)) &&
+    Object.entries(cols).every(([k, v]) => !v || r[head.indexOf(k)] === v));
+}
+
 const csvCell = v => {
   const s = v == null ? '' : typeof v === 'string' ? safe(v) : String(v);
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -127,7 +134,7 @@ function toXlsx(rows) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { matchKeywords, matchQuiz, videoId, buildRows, toCsv, toXlsx };
+  module.exports = { matchKeywords, matchQuiz, videoId, buildRows, filterRows, toCsv, toXlsx };
   if (require.main === module) {
     const assert = require('assert');
     assert.strictEqual(matchKeywords('정답은 체리스위치!', '체리 스위치, 적축'), true);
@@ -146,6 +153,14 @@ if (typeof module !== 'undefined') {
     assert.deepStrictEqual(buildRows(cs), [['index', '작성일', '유저명', '코멘트'], [1, 't1', '@a', '=1+1 체리스위치'], [2, 't2', '@own', 'hi, "x"']]);
     assert.deepStrictEqual(buildRows(cs, { quiz: '체리 스위치', subs: { A: '구독' }, owner: 'O' }).map(r => r.slice(4)),
       [['퀴즈', '구독'], ['O', '구독'], ['X', '채널주인']]);
+    const t = buildRows(cs, { quiz: '체리 스위치', subs: { A: '구독' }, owner: 'O' });
+    assert.deepStrictEqual(filterRows(t).map(r => r[0]), [1, 2]);
+    assert.deepStrictEqual(filterRows(t, '', { 퀴즈: 'O' }).map(r => r[0]), [1]);
+    assert.deepStrictEqual(filterRows(t, '', { 퀴즈: '', 구독: '채널주인' }).map(r => r[0]), [2]);
+    assert.deepStrictEqual(filterRows(t, 'OWN').map(r => r[0]), [2]);        // 유저명, 대소문자 무시
+    assert.deepStrictEqual(filterRows(t, '체리 스위').map(r => r[0]), [1]);  // 코멘트, 공백 무시
+    assert.deepStrictEqual(filterRows(t, '체리', { 구독: '미구독' }), []);
+
     assert.strictEqual(toCsv([[]]).charCodeAt(0), 0xFEFF);
     assert.strictEqual(toCsv([['a', 'b'], [1, 'x,"y"']]), BOM + 'a,b\r\n1,"x,""y"""');
     assert.strictEqual(toCsv([['@handle', '=1+1', '@SUM(1)', '-_-', '2026-01-01']]), BOM + "@handle,'=1+1,'@SUM(1),'-_-,2026-01-01");

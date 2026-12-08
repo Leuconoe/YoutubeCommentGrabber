@@ -17,11 +17,17 @@
   details { margin-top: .75rem; padding: .5rem 1rem; border: 1px solid #ddd; border-radius: 6px; background: #fafafa; }
   summary { cursor: pointer; }
   details table { width: auto; }
+  #filters { margin-top: 1rem; }
+  #filters:empty { display: none; }
+  label.inline { display: inline-block; margin: .25rem 1rem .25rem 0; font-weight: normal; }
+  label.inline input { width: 14rem; }
+  #fcount { color: #666; }
+  button.link { margin: 0; padding: 0; border: 0; background: none; color: #06c; text-decoration: underline; font-size: inherit; }
 </style>
 </head>
 <body>
 <h1>유튜브 댓글 이벤트 검사기</h1>
-<p><small>YouTube Data API v3 키가 필요합니다. 키는 이 브라우저에만 저장되고 Google API로만 전송됩니다.</small></p>
+<p><small>YouTube Data API v3 키가 필요합니다. 키는 이 브라우저(localStorage)에만 저장되고 Google API로만 전송됩니다.</small></p>
 
 <details>
   <summary><b>API 키 발급 방법</b> (무료, 약 5분)</summary>
@@ -51,6 +57,7 @@
     <li>필요한 경우 키워드와 퀴즈 정답을 입력하고 <b>수집 시작</b>을 누릅니다.</li>
     <li>아래 표에서 결과를 확인하고 <b>CSV 다운로드</b> 또는 <b>XLSX 다운로드</b>를 누릅니다.
       XLSX는 첫 행에 필터가 걸려 있고 첫 행이 고정되어 있어, 엑셀에서 바로 O/X·구독 상태로 걸러 볼 수 있습니다.</li>
+    <li>결과 표 위의 <b>검색</b>(유저명·코멘트)과 <b>키워드/퀴즈/구독</b> 선택으로 화면에서 바로 걸러 볼 수 있습니다. 다운로드 파일에는 필터와 상관없이 전체가 들어갑니다.</li>
   </ol>
   <ul>
     <li><b>키워드:</b> 쉼표로 구분합니다. 하나라도 댓글에 포함되면 O입니다. 예: <code>이벤트참여, 응모</code></li>
@@ -70,6 +77,7 @@
   <input id="key" type="password" required autocomplete="off">
   <small id="quota"></small>
   <small>· 정확한 값은 <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noopener">Cloud Console 할당량</a>에서 확인</small>
+  <br><small>키는 입력하면 이 브라우저에 자동 저장됩니다. 공용 PC라면 사용 후 <button type="button" id="forget" class="link">저장된 키 지우기</button></small>
 
   <label for="url">영상 링크</label>
   <input id="url" type="text" required placeholder="https://www.youtube.com/watch?v=...">
@@ -88,6 +96,7 @@
 </form>
 
 <div id="log" role="status"></div>
+<div id="filters"></div>
 <div id="out"></div>
 
 <script src="core.js"></script>
@@ -115,7 +124,9 @@ function quota(add = 0, exhausted = false) {
     : '';
 }
 quota();
-$('key').oninput = () => quota();
+// 키는 입력 즉시 localStorage에 저장 (쿠키와 달리 서버로 전송되지 않음)
+$('key').oninput = () => { localStorage.setItem('ytKey', $('key').value.trim()); quota(); };
+$('forget').onclick = () => { localStorage.removeItem('ytKey'); $('key').value = ''; quota(); };
 
 async function api(path, params) {
   const r = await fetch(API + path + '?' + new URLSearchParams({ ...params, key: $('key').value.trim() }));
@@ -151,9 +162,8 @@ $('f').onsubmit = async ev => {
   ev.preventDefault();
   const id = videoId($('url').value);
   if (!id) return log('영상 링크를 인식하지 못했습니다.');
-  localStorage.setItem('ytKey', $('key').value.trim());
   $('go').disabled = $('dl').disabled = $('dlx').disabled = true;
-  $('out').innerHTML = '';
+  $('out').innerHTML = $('filters').innerHTML = '';
   try {
     const v = (await api('videos', { part: 'snippet', id })).items?.[0];
     if (!v) throw new Error('영상을 찾을 수 없습니다.');
@@ -194,14 +204,35 @@ $('f').onsubmit = async ev => {
     if (subs && Object.values(subs).includes('할당량초과')) parts.push('경고: API 할당량 초과로 일부 구독 미확인');
     log(parts.join(' / '));
 
-    $('out').innerHTML = '<table><tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>' +
-      rows.map(r => '<tr>' + r.map((c, i) => `<td class="${i > 3 ? cls(c) : ''}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+    buildFilters();
+    render();
   } catch (e) {
     log('오류: ' + ({ commentsDisabled: '댓글이 비활성화된 영상입니다.', quotaExceeded: 'API 일일 할당량을 초과했습니다.' }[e.reason] || e.message));
   } finally {
     $('go').disabled = false;
   }
 };
+
+// 결과 표 위 필터: 검색창 + 판정 열(키워드/퀴즈/구독)마다 값 선택. 다운로드는 필터와 무관하게 전체
+function buildFilters() {
+  const [head, ...rows] = table;
+  $('filters').innerHTML = '<label class="inline">검색 <input id="fq" type="search" placeholder="유저명·코멘트"></label>' +
+    head.slice(4).map((h, i) => {
+      const vals = [...new Set(rows.map(r => r[i + 4]))].filter(Boolean).sort();
+      return `<label class="inline">${h} <select data-col="${h}"><option value="">전체</option>` +
+        vals.map(v => `<option>${esc(v)}</option>`).join('') + '</select></label>';
+    }).join('') + '<span id="fcount"></span>';
+  $('filters').oninput = render;
+}
+
+function render() {
+  const [head] = table;
+  const cols = Object.fromEntries([...$('filters').querySelectorAll('select')].map(s => [s.dataset.col, s.value]));
+  const rows = filterRows(table, $('fq').value, cols);
+  $('fcount').textContent = `${rows.length.toLocaleString()} / ${(table.length - 1).toLocaleString()}건`;
+  $('out').innerHTML = '<table><tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + r.map((c, i) => `<td class="${i > 3 ? cls(c) : ''}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+}
 
 function save(data, ext, type) {
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([data], { type })), download: `${fileBase}.${ext}` });
