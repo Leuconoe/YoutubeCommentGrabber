@@ -14,11 +14,55 @@
   table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: .9rem; }
   th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; }
   .y { color: #0a7a2f; } .n { color: #b00020; }
+  details { margin-top: .75rem; padding: .5rem 1rem; border: 1px solid #ddd; border-radius: 6px; background: #fafafa; }
+  summary { cursor: pointer; }
+  details table { width: auto; }
 </style>
 </head>
 <body>
 <h1>유튜브 댓글 이벤트 검사기</h1>
 <p><small>YouTube Data API v3 키가 필요합니다. 키는 이 브라우저에만 저장되고 Google API로만 전송됩니다.</small></p>
+
+<details>
+  <summary><b>API 키 발급 방법</b> (무료, 약 5분)</summary>
+  <ol>
+    <li><a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a>에 구글 계정으로 로그인합니다.</li>
+    <li>상단의 프로젝트 선택 메뉴 → <b>새 프로젝트</b> → 이름 입력(예: <code>comment-grabber</code>) → <b>만들기</b>.</li>
+    <li>만든 프로젝트가 선택된 상태에서 <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3 라이브러리 페이지</a>로 이동해 <b>사용</b>을 누릅니다.</li>
+    <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">사용자 인증 정보</a> → <b>사용자 인증 정보 만들기</b> → <b>API 키</b>. 생성된 키를 복사해 아래 <b>API 키</b> 칸에 붙여 넣습니다.</li>
+    <li>(권장) 생성된 키의 <b>수정</b> → <b>API 제한사항</b> → <b>키 제한</b> → <code>YouTube Data API v3</code>만 선택 → 저장. 키가 유출돼도 다른 Google API에는 쓰일 수 없습니다.</li>
+    <li>(선택) 이 사이트에서만 쓸 거라면 <b>애플리케이션 제한사항</b> → <b>웹사이트</b> → <code>https://leuconoe.github.io/*</code> 추가.
+      이 제한을 걸면 <code>index.html</code>을 파일로 직접 열었을 때는 요청이 거부됩니다.</li>
+  </ol>
+  <p><b>할당량:</b> 결제 등록 없이 하루 10,000 units 무료 (태평양 시간 자정 초기화).</p>
+  <table>
+    <tr><th>작업</th><th>비용</th></tr>
+    <tr><td>댓글 100개 수집</td><td>1 unit</td></tr>
+    <tr><td>구독 확인 (작성자 1명)</td><td>1 unit</td></tr>
+    <tr><td>영상 정보 조회</td><td>1 unit</td></tr>
+  </table>
+  <p><small>예: 댓글 3,000개 / 작성자 2,500명 → 약 2,530 units.</small></p>
+</details>
+
+<details>
+  <summary><b>사용법 · 판정 기준</b></summary>
+  <ol>
+    <li>API 키와 영상 링크(<code>watch?v=</code>, <code>youtu.be/</code>, <code>shorts/</code>, <code>live/</code> 모두 가능)를 입력합니다.</li>
+    <li>필요한 경우 키워드와 퀴즈 정답을 입력하고 <b>수집 시작</b>을 누릅니다.</li>
+    <li>아래 표에서 결과를 확인하고 <b>CSV 다운로드</b>를 누릅니다. 엑셀에서 바로 열 수 있습니다.</li>
+  </ol>
+  <ul>
+    <li><b>키워드:</b> 쉼표로 구분합니다. 하나라도 댓글에 포함되면 O입니다. 예: <code>이벤트참여, 응모</code></li>
+    <li><b>퀴즈:</b> 한 줄에 한 문제입니다. 같은 줄의 쉼표는 <b>허용 정답</b>이라 그중 하나만 있어도 맞힌 것으로 봅니다. 모든 줄을 맞혀야 O입니다.<br>
+      예: 1줄 <code>체리 스위치, 2번</code> / 2줄 <code>파란색</code> → "체리 스위치, 파란색" 또는 "2번 파란색" 모두 O<br>
+      <small>포함 여부로 판정하므로 정답은 너무 짧지 않게 적어 주세요. (<code>B</code>처럼 한 글자는 다른 단어 속에서도 걸립니다)</small></li>
+    <li>띄어쓰기와 대소문자는 무시합니다. <code>체리스위치</code> = <code>체리 스위치</code></li>
+    <li><b>구독:</b> <code>구독</code> / <code>미구독</code> / <code>비공개</code> / <code>채널주인</code>.
+      구독 목록을 비공개로 둔 사람(유튜브 기본값)은 유튜브 정책상 확인할 수 없어 <code>비공개</code>로 나옵니다.</li>
+  </ul>
+  <p><b>CSV 열:</b> <code>index, 작성일, 유저명, 코멘트</code> + 입력한 항목만 <code>키워드 / 퀴즈 / 구독</code>. index는 오래된 순(먼저 단 댓글이 1번)입니다.</p>
+  <p><small>대댓글은 수집하지 않습니다(최상위 댓글만). 같은 사람이 여러 번 단 댓글은 각각 한 줄로 나옵니다.</small></p>
+</details>
 
 <form id="f">
   <label for="key">API 키</label>
