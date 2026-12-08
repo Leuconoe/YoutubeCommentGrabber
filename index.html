@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>유튜브 댓글 이벤트 검사기</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input[type=text], input[type=password], textarea { width: 100%; padding: .5rem; box-sizing: border-box; font: inherit; }
+  small { color: #666; font-weight: normal; }
+  button { margin-top: 1rem; padding: .6rem 1.2rem; font: inherit; cursor: pointer; }
+  #log { margin-top: 1rem; white-space: pre-wrap; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: .9rem; }
+  th, td { border: 1px solid #ccc; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+  .y { color: #0a7a2f; } .n { color: #b00020; }
+</style>
+</head>
+<body>
+<h1>유튜브 댓글 이벤트 검사기</h1>
+<p><small>YouTube Data API v3 키가 필요합니다. 키는 이 브라우저에만 저장되고 Google API로만 전송됩니다.</small></p>
+
+<form id="f">
+  <label for="key">API 키</label>
+  <input id="key" type="password" required autocomplete="off">
+
+  <label for="url">영상 링크</label>
+  <input id="url" type="text" required placeholder="https://www.youtube.com/watch?v=...">
+
+  <label for="kw">키워드 <small>쉼표로 구분, 하나라도 포함되면 O (비우면 검사 안 함)</small></label>
+  <input id="kw" type="text" placeholder="이벤트참여, 응모">
+
+  <label for="quiz">퀴즈 정답 <small>한 줄에 한 문제, 같은 줄의 쉼표는 허용 정답 · 모든 줄을 맞혀야 O · 띄어쓰기/대소문자 무시</small></label>
+  <textarea id="quiz" rows="3" placeholder="체리 스위치, 2번"></textarea>
+
+  <label><input id="sub" type="checkbox" checked> 구독 여부 확인 <small>(작성자 1명당 API 1회 사용 · 구독 목록 비공개인 사람은 "비공개")</small></label>
+
+  <button id="go">수집 시작</button>
+  <button id="dl" type="button" disabled>CSV 다운로드</button>
+</form>
+
+<div id="log" role="status"></div>
+<div id="out"></div>
+
+<script src="core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const API = 'https://www.googleapis.com/youtube/v3/';
+let csv = '', fileName = '';
+
+$('key').value = localStorage.getItem('ytKey') || '';
+const log = m => $('log').textContent = m;
+
+async function api(path, params) {
+  const r = await fetch(API + path + '?' + new URLSearchParams({ ...params, key: $('key').value.trim() }));
+  const j = await r.json();
+  if (!r.ok) { const e = new Error(j.error?.message || r.status); e.reason = j.error?.errors?.[0]?.reason; throw e; }
+  return j;
+}
+
+// 실패해도 수집한 댓글은 버리지 않도록 예외 대신 상태 문자열
+async function subStatus(author, channel) {
+  try {
+    const j = await api('subscriptions', { part: 'id', channelId: author, forChannelId: channel });
+    return j.items?.length ? '구독' : '미구독';
+  } catch (e) {
+    return { subscriptionForbidden: '비공개', quotaExceeded: '할당량초과' }[e.reason] || '확인불가';
+  }
+}
+
+// 동시 n개씩 실행
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+
+const fmt = iso => { const d = new Date(iso), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const cls = v => ({ O: 'y', 구독: 'y', X: 'n', 미구독: 'n' })[v] || '';
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+$('f').onsubmit = async ev => {
+  ev.preventDefault();
+  const id = videoId($('url').value);
+  if (!id) return log('영상 링크를 인식하지 못했습니다.');
+  localStorage.setItem('ytKey', $('key').value.trim());
+  $('go').disabled = $('dl').disabled = true;
+  $('out').innerHTML = '';
+  try {
+    const v = (await api('videos', { part: 'snippet', id })).items?.[0];
+    if (!v) throw new Error('영상을 찾을 수 없습니다.');
+    const owner = v.snippet.channelId;
+
+    // ponytail: 최상위 댓글만(대댓글 제외). 대댓글 참여도 받으면 comments.list?parentId= 추가
+    const comments = [];
+    let pageToken = '';
+    do {
+      const j = await api('commentThreads', { part: 'snippet', videoId: id, maxResults: 100, textFormat: 'plainText', order: 'time', pageToken });
+      for (const t of j.items) {
+        const s = t.snippet.topLevelComment.snippet;
+        comments.push({ at: fmt(s.publishedAt), name: s.authorDisplayName, ch: s.authorChannelId?.value || '', text: s.textDisplay });
+      }
+      pageToken = j.nextPageToken || '';
+      log(`댓글 수집 중... ${comments.length}개`);
+    } while (pageToken);
+    comments.reverse(); // 오래된 순: 먼저 단 댓글이 1번
+
+    let subs = null;
+    if ($('sub').checked) {
+      subs = {};
+      const authors = [...new Set(comments.map(c => c.ch))].filter(a => a && a !== owner);
+      let done = 0;
+      await pool(authors, 8, async a => { subs[a] = await subStatus(a, owner); log(`구독 확인 중... ${++done}/${authors.length}`); });
+    }
+
+    const [head, ...rows] = buildRows(comments, { kw: $('kw').value, quiz: $('quiz').value, subs, owner });
+    csv = toCsv([head, ...rows]);
+    fileName = `comments_${id}_${fmt(new Date()).slice(0, 10)}.csv`;
+    $('dl').disabled = false;
+
+    const count = (name, val) => head.includes(name) ? rows.filter(r => r[head.indexOf(name)] === val).length : null;
+    const parts = [`완료: 댓글 ${rows.length}개`];
+    if (subs) parts.push(`구독 ${count('구독', '구독')} · 미구독 ${count('구독', '미구독')} · 비공개 ${count('구독', '비공개')}`);
+    if (head.includes('키워드')) parts.push(`키워드 O ${count('키워드', 'O')}`);
+    if (head.includes('퀴즈')) parts.push(`퀴즈 O ${count('퀴즈', 'O')}`);
+    if (subs && Object.values(subs).includes('할당량초과')) parts.push('경고: API 할당량 초과로 일부 구독 미확인');
+    log(parts.join(' / '));
+
+    $('out').innerHTML = '<table><tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>' +
+      rows.map(r => '<tr>' + r.map((c, i) => `<td class="${i > 3 ? cls(c) : ''}">${esc(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+  } catch (e) {
+    log('오류: ' + ({ commentsDisabled: '댓글이 비활성화된 영상입니다.', quotaExceeded: 'API 일일 할당량을 초과했습니다.' }[e.reason] || e.message));
+  } finally {
+    $('go').disabled = false;
+  }
+};
+
+$('dl').onclick = () => {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: fileName });
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+</script>
+</body>
+</html>

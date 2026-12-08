@@ -1,34 +1,46 @@
 # YoutubeCommentGrabber
 
-유튜브 영상 댓글을 수집해 이벤트 참여 여부를 판정하고 CSV로 저장합니다.
+유튜브 영상 댓글을 수집해 이벤트 참여 여부를 판정하고 CSV로 저장하는 정적 웹 페이지입니다. 서버 없이 브라우저에서 동작합니다.
 
 - **키워드**: 쉼표 구분, 하나라도 포함되면 O
-- **퀴즈**: 한 줄(`-q` 하나)에 한 문제, 쉼표는 허용 정답 (예: `체리 스위치, 2번`). 모든 문제를 맞혀야 O
+- **퀴즈**: 한 줄에 한 문제, 같은 줄의 쉼표는 허용 정답 (예: `체리 스위치, 2번`). 모든 줄을 맞혀야 O
 - 띄어쓰기·대소문자 무시 (`체리스위치` = `체리 스위치`)
-- **구독 여부**: YouTube Data API 키가 있을 때만. 구독 목록을 비공개로 둔 사람은 `비공개`로 표시
+- **구독 여부**: `구독` / `미구독` / `비공개` (구독 목록을 비공개로 둔 사람은 확인 불가, 유튜브 정책)
 
-댓글 수집 자체는 API 키가 필요 없습니다.
+## 사용법
 
-## 사용
+1. `index.html`을 브라우저로 엽니다 (더블클릭).
+2. API 키, 영상 링크, 키워드/퀴즈 정답을 입력하고 **수집 시작**.
+3. 결과 확인 후 **CSV 다운로드**.
 
-GUI: `YoutubeCommentGrabber.exe` 실행 (또는 `python grabber.py`)
+CSV 열: `index, 작성일, 유저명, 코멘트` + 입력한 항목만 `키워드 / 퀴즈 / 구독`
 
-CLI:
-```
-pip install -r requirements.txt
-python grabber.py "https://youtu.be/영상ID" -k "이벤트참여,응모" -q "체리 스위치, 2번" --key API키 -o out.csv
-```
+- 대댓글은 수집하지 않습니다 (최상위 댓글만).
+- API 키는 브라우저(localStorage)에만 저장되고 Google API로만 전송됩니다.
 
-CSV 열: `index, 작성일, 유저명, 코멘트` + 사용한 옵션만 `키워드 / 퀴즈 / 구독`
+## API 키 발급 방법 (무료, 5분)
 
-## 참고
+1. [Google Cloud Console](https://console.cloud.google.com/)에 구글 계정으로 로그인합니다.
+2. 상단의 프로젝트 선택 메뉴 → **새 프로젝트** → 이름 입력(예: `comment-grabber`) → **만들기**.
+3. 만든 프로젝트가 선택된 상태에서 [YouTube Data API v3 라이브러리 페이지](https://console.cloud.google.com/apis/library/youtube.googleapis.com)로 이동해 **사용**을 누릅니다.
+4. [사용자 인증 정보](https://console.cloud.google.com/apis/credentials) → **사용자 인증 정보 만들기** → **API 키**. 생성된 키를 복사해 페이지에 붙여 넣습니다.
+5. (권장) 생성된 키의 **수정** → **API 제한사항**에서 **키 제한** → `YouTube Data API v3`만 선택 → 저장.
+   키가 유출돼도 다른 Google API에는 쓰일 수 없게 됩니다.
 
-- 작성일은 유튜브가 상대 시각("3일 전")만 제공해 근사값입니다.
-- 대댓글은 기본 제외 (`--replies` 또는 GUI 체크박스로 포함).
+> 웹사이트(HTTP 리퍼러) 제한은 페이지를 웹에 올려 쓸 때만 설정하세요. `index.html`을 파일로 직접 열면 리퍼러가 없어 요청이 거부됩니다.
 
-## exe 빌드
+### 할당량
 
-```
-pip install pyinstaller
-pyinstaller --onefile --windowed --name YoutubeCommentGrabber grabber.py
-```
+결제 등록 없이 하루 **10,000 units**가 무료로 제공됩니다 (태평양 시간 자정에 초기화).
+
+| 작업 | 비용 |
+|---|---|
+| 댓글 100개 수집 | 1 unit |
+| 구독 확인 (작성자 1명) | 1 unit |
+| 영상 정보 조회 | 1 unit |
+
+예: 댓글 3,000개 / 작성자 2,500명 → 약 2,530 units.
+
+## 개발
+
+판정·CSV 로직은 `core.js`에 있고, 자체검사는 `node core.js`로 실행합니다.
