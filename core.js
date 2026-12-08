@@ -44,9 +44,6 @@ function buildRows(comments, { kw = '', quiz = '', subs = null, owner = '' } = {
     ...opt(subs, c.ch === owner ? '채널주인' : (subs && subs[c.ch]) || '')])];
 }
 
-// CSV 수식 주입 방지 (댓글은 아무나 쓰는 값). "@핸들"은 함수 호출이 불가능해 그대로 둠
-const safe = s => /^[=+\-\t\r]|^@.*\(/.test(s) ? "'" + s : s;
-
 // 결과 표 필터. q: 유저명/코멘트 부분일치(공백·대소문자 무시), cols: {열이름: 값} ('' = 전체)
 function filterRows(table, q = '', cols = {}) {
   const [head, ...rows] = table, nq = norm(q);
@@ -54,14 +51,6 @@ function filterRows(table, q = '', cols = {}) {
     Object.entries(cols).every(([k, v]) => !v || r[head.indexOf(k)] === v));
 }
 
-const csvCell = v => {
-  const s = v == null ? '' : typeof v === 'string' ? safe(v) : String(v);
-  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-};
-
-// BOM: 엑셀 한글 깨짐 방지
-const BOM = String.fromCharCode(0xFEFF);
-const toCsv = rows => BOM + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
 
 // ---- XLSX: 외부 라이브러리 없이 무압축 zip + 최소 OOXML. 첫 행 자동 필터 + 틀 고정 ----
 const CRC = Array.from({ length: 256 }, (_, n) => {
@@ -134,7 +123,7 @@ function toXlsx(rows) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { matchKeywords, matchQuiz, videoId, buildRows, filterRows, toCsv, toXlsx };
+  module.exports = { matchKeywords, matchQuiz, videoId, buildRows, filterRows, toXlsx };
   if (require.main === module) {
     const assert = require('assert');
     assert.strictEqual(matchKeywords('정답은 체리스위치!', '체리 스위치, 적축'), true);
@@ -161,9 +150,6 @@ if (typeof module !== 'undefined') {
     assert.deepStrictEqual(filterRows(t, '체리 스위').map(r => r[0]), [1]);  // 코멘트, 공백 무시
     assert.deepStrictEqual(filterRows(t, '체리', { 구독: '미구독' }), []);
 
-    assert.strictEqual(toCsv([[]]).charCodeAt(0), 0xFEFF);
-    assert.strictEqual(toCsv([['a', 'b'], [1, 'x,"y"']]), BOM + 'a,b\r\n1,"x,""y"""');
-    assert.strictEqual(toCsv([['@handle', '=1+1', '@SUM(1)', '-_-', '2026-01-01']]), BOM + "@handle,'=1+1,'@SUM(1),'-_-,2026-01-01");
 
     const x = toXlsx([['index', '코멘트'], [1, 'a & <b> \u0001 😀'], [2, '=1+1']]);
     assert.deepStrictEqual([...x.slice(0, 4)], [0x50, 0x4b, 3, 4]); // zip 시그니처
