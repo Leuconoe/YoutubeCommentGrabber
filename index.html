@@ -67,6 +67,8 @@
 <form id="f">
   <label for="key">API 키</label>
   <input id="key" type="password" required autocomplete="off">
+  <small id="quota"></small>
+  <small>· 정확한 값은 <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noopener">Cloud Console 할당량</a>에서 확인</small>
 
   <label for="url">영상 링크</label>
   <input id="url" type="text" required placeholder="https://www.youtube.com/watch?v=...">
@@ -95,10 +97,30 @@ let csv = '', fileName = '';
 $('key').value = localStorage.getItem('ytKey') || '';
 const log = m => $('log').textContent = m;
 
+// API로 잔여 할당량을 조회할 수 없어 이 브라우저에서 쓴 양을 직접 셈 (키별, 태평양 시간 자정 초기화).
+// ponytail: 같은 키를 다른 곳에서 쓴 양은 모름. 기본 한도 10,000 가정
+const DAILY = 10000;
+function quota(add = 0, exhausted = false) {
+  const k = 'ytQuota:' + $('key').value.trim().slice(-6);
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  let q = JSON.parse(localStorage.getItem(k) || '{}');
+  if (q.day !== day) q = { day, used: 0 };
+  q.used += add;
+  if (exhausted) q.used = Math.max(q.used, DAILY);
+  localStorage.setItem(k, JSON.stringify(q));
+  $('quota').textContent = $('key').value.trim()
+    ? `오늘 사용(이 브라우저 기준) ${q.used.toLocaleString()} / ${DAILY.toLocaleString()} units · 추정 잔여 ${Math.max(0, DAILY - q.used).toLocaleString()}`
+    : '';
+}
+quota();
+$('key').oninput = () => quota();
+
 async function api(path, params) {
   const r = await fetch(API + path + '?' + new URLSearchParams({ ...params, key: $('key').value.trim() }));
   const j = await r.json();
-  if (!r.ok) { const e = new Error(j.error?.message || r.status); e.reason = j.error?.errors?.[0]?.reason; throw e; }
+  const reason = j.error?.errors?.[0]?.reason;
+  quota(1, reason === 'quotaExceeded'); // 실패한 요청도 1 unit 차감됨
+  if (!r.ok) { const e = new Error(j.error?.message || r.status); e.reason = reason; throw e; }
   return j;
 }
 

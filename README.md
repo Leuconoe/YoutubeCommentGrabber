@@ -42,6 +42,8 @@ CSV 열: `index, 작성일, 유저명, 코멘트` + 입력한 항목만 `키워�
 
 예: 댓글 3,000개 / 작성자 2,500명 → 약 2,530 units.
 
+페이지의 API 키 칸 아래에 **오늘 사용량과 추정 잔여량**이 표시됩니다. 유튜브 API가 잔여 할당량을 알려 주지 않아 이 브라우저에서 호출한 횟수를 직접 센 값입니다 (키별 집계, 같은 키를 다른 곳에서 쓴 양은 반영 안 됨). 정확한 값은 [Cloud Console 할당량 페이지](https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas)에서 확인하세요.
+
 ## 개발
 
 판정·CSV 로직은 `core.js`에 있고, 자체검사는 `node core.js`로 실행합니다.
