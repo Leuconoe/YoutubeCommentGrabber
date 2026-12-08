@@ -1,5 +1,7 @@
 # YoutubeCommentGrabber
 
+[![유용하셨다면 커피 한잔](https://img.shields.io/badge/%EC%9C%A0%EC%9A%A9%ED%95%98%EC%85%A8%EB%8B%A4%EB%A9%B4%20%EC%BB%A4%ED%94%BC%20%ED%95%9C%EC%9E%94-FFDD00?logo=buymeacoffee&logoColor=black)](https://marpple.shop/kr/gamza_chicken/membership/support)
+
 유튜브 영상 댓글을 수집해 이벤트 참여 여부를 판정하고 XLSX(엑셀)로 저장하는 정적 웹 페이지입니다. 서버 없이 브라우저에서 동작합니다.
 
 - **키워드**: 쉼표 구분, 하나라도 포함되면 O
